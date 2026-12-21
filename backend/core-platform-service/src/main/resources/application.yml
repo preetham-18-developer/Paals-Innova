@@ -1,0 +1,171 @@
+server:
+  port: ${SERVER_PORT:8080}
+  compression:
+    enabled: true
+    min-response-size: 1024
+  netty:
+    connection-timeout: 5s
+    idle-timeout: 60s
+
+spring:
+  application:
+    name: core-platform-service
+  codec:
+    max-in-memory-size: 5MB
+  r2dbc:
+    url: r2dbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:smartnav}
+    username: ${POSTGRES_USER:smartnav_app}
+    password: ${POSTGRES_PASSWORD:smartnav_dev_pass}
+    pool:
+      enabled: true
+      initial-size: 4
+      max-size: 20
+      max-idle-time: 30m
+      validation-query: SELECT 1
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:smartnav_dev_redis}
+      timeout: 500ms
+      connect-timeout: 500ms
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:smartnav}
+    user: ${POSTGRES_USER:smartnav_app}
+    password: ${POSTGRES_PASSWORD:smartnav_dev_pass}
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,r2dbc,redis
+
+smartnav:
+  internal-service-token: ${INTERNAL_SERVICE_TOKEN:dev-internal-token-change-me}
+  cors:
+    allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  downstream:
+    voice-intent-url: ${VOICE_INTENT_SERVICE_URL:http://localhost:8001}
+    vision-reasoning-url: ${VISION_REASONING_SERVICE_URL:http://localhost:8002}
+    cv-hazard-url: ${CV_HAZARD_SERVICE_URL:http://localhost:8003}
+    health-probe-timeout-ms: 250
+  sos:
+    n8n-webhook-url: ${SOS_WEBHOOK_URL:}
+    n8n-webhook-test-url: ${SOS_WEBHOOK_TEST_URL:}
+    twilio-account-sid: ${TWILIO_ACCOUNT_SID:}
+    twilio-auth-token: ${TWILIO_AUTH_TOKEN:}
+    twilio-whatsapp-number: ${TWILIO_WHATSAPP_NUMBER:whatsapp:+14155238886}
+    twilio-status-callback-url: ${TWILIO_STATUS_CALLBACK_URL:}
+    cooldown-seconds: 60
+    idempotency-ttl-seconds: 86400
+    n8n-timeout-ms: 4000
+    twilio-timeout-ms: 5000
+    retry-backoff-ms:
+      - 2000
+      - 4000
+      - 8000
+  ws:
+    ticket-ttl-seconds: 30
+  cache:
+    profile-ttl-seconds: 300
+    config-ttl-seconds: 300
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      voiceIntentCB:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 40
+        slow-call-duration-threshold: 2500ms
+        wait-duration-in-open-state: 20s
+        permitted-number-of-calls-in-half-open-state: 3
+      visionReasoningCB:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 4000ms
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+      cvHazardCB:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 30
+        minimum-number-of-calls: 15
+        failure-rate-threshold: 60
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 300ms
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 3
+      sosN8nCB:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 3000ms
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+      sosTwilioCB:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 4000ms
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+  bulkhead:
+    instances:
+      voiceIntentCB:
+        max-concurrent-calls: 30
+        max-wait-duration: 0ms
+      visionReasoningCB:
+        max-concurrent-calls: 15
+        max-wait-duration: 0ms
+      cvHazardCB:
+        max-concurrent-calls: 40
+        max-wait-duration: 0ms
+      sosN8nCB:
+        max-concurrent-calls: 20
+        max-wait-duration: 0ms
+      sosTwilioCB:
+        max-concurrent-calls: 20
+        max-wait-duration: 0ms
+  timelimiter:
+    instances:
+      voiceIntentCB:
+        timeout-duration: 6500ms
+        cancel-running-future: true
+      visionReasoningCB:
+        timeout-duration: 7500ms
+        cancel-running-future: true
+      cvHazardCB:
+        timeout-duration: 400ms
+        cancel-running-future: true
+      sosN8nCB:
+        timeout-duration: 4000ms
+        cancel-running-future: true
+      sosTwilioCB:
+        timeout-duration: 5000ms
+        cancel-running-future: true
+
+logging:
+  level:
+    com.smartnav: INFO
+    io.github.resilience4j: INFO

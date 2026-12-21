@@ -1,0 +1,205 @@
+# ============================================================================
+# SmartNav v2 (Argus AI) — Phase 4 Integrated Backend Stack
+# 6 containers on isolated `smartnav-internal` bridge network:
+#   - Only core-platform-service (:8080) is published publicly for API traffic.
+#   - Python AI/CV services (:8001, :8002, :8003) are internal DNS only.
+# ============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smartnav-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-smartnav}
+      POSTGRES_USER: ${POSTGRES_USER:-smartnav_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartnav_dev_pass}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smartnav_app} -d ${POSTGRES_DB:-smartnav}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      - smartnav-internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: smartnav-redis
+    restart: unless-stopped
+    command: >
+      sh -c 'redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-smartnav_dev_redis}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    networks:
+      - smartnav-internal
+
+  voice-intent-service:
+    build:
+      context: ./backend/voice-intent-service
+      dockerfile: Dockerfile
+    container_name: smartnav-voice-intent
+    restart: unless-stopped
+    expose:
+      - "8001"
+    environment:
+      PORT: 8001
+      REDIS_URL: redis://:${REDIS_PASSWORD:-smartnav_dev_redis}@redis:6379/0
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      INTENT_CACHE_TTL_SECONDS: ${INTENT_CACHE_TTL_SECONDS:-3600}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)\""]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      - smartnav-internal
+
+  vision-reasoning-service:
+    build:
+      context: ./backend/vision-reasoning-service
+      dockerfile: Dockerfile
+    container_name: smartnav-vision-reasoning
+    restart: unless-stopped
+    expose:
+      - "8002"
+    environment:
+      PORT: 8002
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=2)\""]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      - smartnav-internal
+
+  cv-hazard-service:
+    build:
+      context: ./backend/cv-hazard-service
+      dockerfile: Dockerfile
+    container_name: smartnav-cv-hazard
+    restart: unless-stopped
+    expose:
+      - "8003"
+    environment:
+      PORT: 8003
+      REDIS_URL: redis://:${REDIS_PASSWORD:-smartnav_dev_redis}@redis:6379/0
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+      STAIRCASE_ONNX_MODEL_PATH: ${STAIRCASE_ONNX_MODEL_PATH:-/models/staircase.onnx}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=2)\""]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1024M
+    networks:
+      - smartnav-internal
+
+  core-platform-service:
+    build:
+      context: ./backend/core-platform-service
+      dockerfile: Dockerfile
+    container_name: smartnav-core-platform
+    restart: unless-stopped
+    ports:
+      - "${CORE_PORT:-8080}:8080"
+    environment:
+      SERVER_PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-smartnav}
+      POSTGRES_USER: ${POSTGRES_USER:-smartnav_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartnav_dev_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-smartnav_dev_redis}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+      SOS_WEBHOOK_URL: ${SOS_WEBHOOK_URL:-}
+      SOS_WEBHOOK_TEST_URL: ${SOS_WEBHOOK_TEST_URL:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_WHATSAPP_NUMBER: ${TWILIO_WHATSAPP_NUMBER:-whatsapp:+14155238886}
+      TWILIO_STATUS_CALLBACK_URL: ${TWILIO_STATUS_CALLBACK_URL:-}
+      VOICE_INTENT_SERVICE_URL: http://voice-intent-service:8001
+      VISION_REASONING_SERVICE_URL: http://vision-reasoning-service:8002
+      CV_HAZARD_SERVICE_URL: http://cv-hazard-service:8003
+    # Fault-isolation invariant: core depends ONLY on Postgres & Redis,
+    # NOT on the Python AI/CV services (starts & serves SOS/Profiles even if AI is down).
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/liveness | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 25s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 768M
+    networks:
+      - smartnav-internal
+
+networks:
+  smartnav-internal:
+    name: smartnav-internal
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

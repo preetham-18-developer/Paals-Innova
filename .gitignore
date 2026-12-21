@@ -1,15 +1,31 @@
+# Environment & secrets
+.env
+frontend/.env
+*.local
+
+# Node / Frontend
+node_modules/
+dist/
+*.log
+
+# Java / Maven
+target/
+.mvn/
+*.class
+
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
+.pytest_cache/
 .venv/
-env/
 venv/
-ENV/
-.env
+env/
+
+# Models (mount via volume or download separately)
+*.onnx
+
+# IDE / OS
 .vscode/
 .idea/
 .DS_Store
-node_modules/
-dist/
-build/
-*.log
+Thumbs.db
